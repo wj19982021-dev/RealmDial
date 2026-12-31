@@ -26,5 +26,6 @@ ditto -c -k --keepParent "$app" "$archive"
 ditto -x -k "$archive" "$work/check"
 test -x "$work/check/RealmDial.app/Contents/MacOS/RealmDial"
 codesign --verify --strict "$work/check/RealmDial.app"
+"$work/check/RealmDial.app/Contents/MacOS/RealmDial" --self-test
 cp "$archive" dist/
 echo "Built dist/RealmDial-macOS-universal.zip"
