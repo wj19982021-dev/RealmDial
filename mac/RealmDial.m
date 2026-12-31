@@ -130,7 +130,7 @@ static RDTheme *LoadTheme(NSURL *jsonURL) {
         CGImageRelease(tile);
     }
     CGImageRelease(atlas);
-    if (images.count!=tiles) return nil;
+    if (images.count!=(NSUInteger)tiles) return nil;
     NSImage *icon=jsonURL?nil:images.lastObject;
     if (icon) [images removeLastObject];
     RDTheme *theme=[RDTheme new];theme.images=images;theme.stages=stages;theme.name=name;
@@ -262,6 +262,8 @@ static void RDText(NSString *str, NSRect area, CGFloat size, BOOL bold, NSTextAl
 @property(strong) RDRail *rail;
 @property NSInteger stage;
 @property BOOL expanded;
+@property BOOL dragging;
+@property BOOL zcode;
 @property BOOL jade;
 @end
 @implementation RDCanvas
@@ -273,7 +275,12 @@ static void RDText(NSString *str, NSRect area, CGFloat size, BOOL bold, NSTextAl
     NSRect b=self.bounds;
     CGFloat w=NSWidth(b), h=NSHeight(b), k=w/288., barH=NSHeight(r.rect);
     CGFloat y=h-barH/2, start=r.inset, range=w-2*start;
-    CGFloat x=start+range*r.band/(r.count-1.);
+    CGFloat fraction=self.dragging?DotForStage(self.stage,r.count):r.band/(r.count-1.);
+    CGFloat x=start+range*fraction;
+    NSInteger target=NativeBand(self.stage,r.count);
+    NSString *caption=r.label;
+    if (self.dragging && target!=r.band)
+        caption=self.zcode?[NSString stringWithFormat:@"%ld / %ld",(long)target+1,(long)r.count]:Powers()[target];
     CGFloat accentH=MAX(5.,7*k);
     NSColor *accent=self.jade?RDInk(0x91efd0,1):RDInk(0xffd88e,1);
     NSImage *art=self.theme.images[self.stage];
@@ -296,7 +303,7 @@ static void RDText(NSString *str, NSRect area, CGFloat size, BOOL bold, NSTextAl
         NSString *name=self.theme.stages[self.stage];
         CGFloat pts=MIN(21.,124./MAX(1.,(CGFloat)name.length));
         RDText(name,NSMakeRect(77*k,(20-pts*.65)*k,134*k,32*k),pts*k,YES,NSTextAlignmentCenter,accent);
-        RDText(r.label,NSMakeRect(w-77*k,11*k,65*k,21*k),12*k,YES,NSTextAlignmentRight,accent);
+        RDText(caption,NSMakeRect(w-77*k,11*k,65*k,21*k),12*k,YES,NSTextAlignmentRight,accent);
     }
     [RDInk(0x39303a,1) setFill];
     [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(start,y-accentH/2,range,accentH) xRadius:4 yRadius:4] fill];
@@ -445,12 +452,17 @@ static void RDText(NSString *str, NSRect area, CGFloat size, BOOL bold, NSTextAl
 - (void)display:(RDRail *)rail mouse:(NSPoint)p {
     BOOL over=NSPointInRect(p,rail.rect);
     BOOL down=(NSEvent.pressedMouseButtons & 1)!=0;
+    if (self.canvas.rail && self.canvas.rail.count!=rail.count) { _pressed=NO; _pending=-1; }
     if (over && down)_pressed=YES;
     if (_pressed && down) {
         double f=(p.x-NSMinX(rail.rect)-rail.inset)/(rail.rect.size.width-2*rail.inset);
         _pending=StageAt(f,rail.count);
     }
     if (!down){
+        if (_pressed && over) {
+            double f=(p.x-NSMinX(rail.rect)-rail.inset)/(rail.rect.size.width-2*rail.inset);
+            _pending=StageAt(f,rail.count);
+        }
         _pressed=NO;
         if (_pending>=0 && NativeBand(_pending,rail.count)==rail.band){
             _remembered[rail.count][rail.band]=_pending;_pending=-1;
@@ -465,6 +477,7 @@ static void RDText(NSString *str, NSRect area, CGFloat size, BOOL bold, NSTextAl
     }
     self.canvas.rail=rail;self.canvas.expanded=frame.size.height>rail.rect.size.height;
     self.canvas.stage=index;
+    self.canvas.dragging=_pressed;
     if(!NSEqualRects(frame,self.panel.frame))[self.panel setFrame:frame display:NO];
     if(!self.panel.isVisible)[self.panel orderFrontRegardless];
     self.canvas.needsDisplay=YES;
@@ -481,6 +494,16 @@ static void RDText(NSString *str, NSRect area, CGFloat size, BOOL bold, NSTextAl
     pid_t pid=app.processIdentifier;
     if(pid!=_owner){[self refresh:nil];_owner=pid;}
     if(!pid||(!openAI&&!zcode)||!NSScreen.screens.count){[self hide];return;}
+    self.canvas.zcode=zcode;
+    // Update preview between reads, but commit only from the adapter callback.
+    RDRail *previous=self.canvas.rail;
+    BOOL down=(NSEvent.pressedMouseButtons & 1)!=0;
+    if (previous && down && (_pressed || NSPointInRect(NSEvent.mouseLocation,previous.rect))) {
+        [self display:previous mouse:NSEvent.mouseLocation];
+        _nextProbe=0;
+    } else if (_pressed && !down) {
+        _nextProbe=0;
+    }
     if(_busy||now<_nextProbe)return;
     _busy=YES;
     _nextProbe=now+(self.canvas.rail ? ((NSEvent.pressedMouseButtons & 1)?.045:.125):.23);

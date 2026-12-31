@@ -17,7 +17,7 @@ xcrun --sdk macosx clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 \
   -O2 -fobjc-arc -fblocks -Wall -Wextra -Wno-unused-parameter \
   -framework Cocoa -framework ApplicationServices -framework ImageIO -framework UniformTypeIdentifiers \
   mac/RealmDial.m -o "$exe"
-xcrun lipo -verify_arch arm64 x86_64 "$exe"
+xcrun lipo "$exe" -verify_arch arm64 x86_64
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
 "$exe" --self-test
